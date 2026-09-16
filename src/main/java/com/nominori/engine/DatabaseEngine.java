@@ -1,39 +1,42 @@
 package com.nominori.engine;
 
 import com.nominori.api.Database;
+import com.nominori.exception.RecordNotFoundException;
 import com.nominori.model.Entry;
 import com.nominori.model.Key;
 import com.nominori.persistence.StorageAdapter;
 
 import java.time.Duration;
-import java.util.Optional;
 
-public class DatabaseEngine<V> implements Database<V> {
+public class DatabaseEngine implements Database {
 
-    private final StorageAdapter<V> storageAdapter;
+    private final StorageAdapter storageAdapter;
 
-    public DatabaseEngine(StorageAdapter<V> storageAdapter) {
+    public DatabaseEngine(StorageAdapter storageAdapter) {
         this.storageAdapter = storageAdapter;
     }
 
     @Override
-    public void put(Key key, V value) {
+    public void put(Key key, Object value) {
         storageAdapter.put(Entry.of(key, value));
     }
 
     @Override
-    public void put(Key key, V value, Duration ttl) {
+    public void put(Key key, Object value, Duration ttl) {
         storageAdapter.put(Entry.of(key, value, ttl));
     }
 
     @Override
-    public Optional<Entry<V>> get(Key key) {
-        Optional<Entry<V>> entry = storageAdapter.get(key);
-        if (entry.isPresent() && entry.get().isExpired()) {
-            storageAdapter.delete(key);
-            return Optional.empty();
-        }
-        return entry;
+    public Entry<Object> get(Key key) {
+        return storageAdapter.get(key)
+                .map(entry -> {
+                    if (entry.isExpired()) {
+                        storageAdapter.delete(key);
+                        return null;
+                    }
+                    return entry;
+                })
+                .orElseThrow(() -> new RecordNotFoundException("Record not found: " + key.getName()));
     }
 
     @Override
@@ -42,7 +45,9 @@ public class DatabaseEngine<V> implements Database<V> {
     }
 
     @Override
-    public void update(Key key, V value) {
-        storageAdapter.update(Entry.of(key, value));
+    public void update(Key key, Object value) {
+        if (!storageAdapter.update(Entry.of(key, value))) {
+            throw new RecordNotFoundException("Record not found: " + key.getName());
+        }
     }
 }

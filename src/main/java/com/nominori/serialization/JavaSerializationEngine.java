@@ -1,5 +1,7 @@
 package com.nominori.serialization;
 
+import com.nominori.exception.SerializationException;
+
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -17,7 +19,7 @@ public class JavaSerializationEngine implements SerializationEngine {
             objects.flush();
             return bytes.toByteArray();
         } catch (IOException e) {
-            throw new IllegalStateException("Serialization failed", e);
+            throw new SerializationException("Serialization failed", e);
         }
     }
 
@@ -27,7 +29,7 @@ public class JavaSerializationEngine implements SerializationEngine {
              ObjectInputStream objects = new ObjectInputStream(in)) {
             return objects.readObject();
         } catch (IOException | ClassNotFoundException e) {
-            throw new IllegalStateException("Deserialization failed", e);
+            throw new SerializationException("Deserialization failed", e);
         }
     }
 }

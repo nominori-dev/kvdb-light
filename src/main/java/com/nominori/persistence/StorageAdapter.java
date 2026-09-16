@@ -6,7 +6,7 @@ import com.nominori.serialization.SerializationEngine;
 
 import java.util.Optional;
 
-public class StorageAdapter<V> {
+public class StorageAdapter {
 
     private final KeyValueMap<String, byte[]> keyValueMap;
     private final SerializationEngine serializationEngine;
@@ -16,11 +16,11 @@ public class StorageAdapter<V> {
         this.serializationEngine = serializationEngine;
     }
 
-    public void put(Entry<V> entry) {
-        keyValueMap.put(entry.key().getName(), serialize(entry));
+    public void put(Entry<Object> entry) {
+        keyValueMap.put(entry.key().getName(), serializationEngine.serialize(entry));
     }
 
-    public Optional<Entry<V>> get(Key key) {
+    public Optional<Entry<Object>> get(Key key) {
         return keyValueMap.get(key.getName())
                 .map(this::deserialize);
     }
@@ -29,22 +29,17 @@ public class StorageAdapter<V> {
         return keyValueMap.delete(key.getName());
     }
 
-    public void update(Entry<V> entry) {
+    public boolean update(Entry<Object> entry) {
         Key key = entry.key();
         if (!keyValueMap.containsKey(key.getName())) {
-            // TODO: implement custom exception with proper message
-            throw new RuntimeException("Update failed: key not found: " + key.getName());
+            return false;
         }
-        keyValueMap.update(key.getName(), serialize(entry));
+        keyValueMap.update(key.getName(), serializationEngine.serialize(entry));
+        return true;
     }
 
     @SuppressWarnings("unchecked")
-    private byte[] serialize(Entry<V> entry) {
-        return serializationEngine.serialize(entry);
-    }
-
-    @SuppressWarnings("unchecked")
-    private Entry<V> deserialize(byte[] bytes) {
-        return (Entry<V>) serializationEngine.deserialize(bytes);
+    private Entry<Object> deserialize(byte[] bytes) {
+        return (Entry<Object>) serializationEngine.deserialize(bytes);
     }
 }
