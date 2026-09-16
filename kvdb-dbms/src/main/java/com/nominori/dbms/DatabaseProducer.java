@@ -5,19 +5,60 @@ import com.nominori.engine.DatabaseEngine;
 import com.nominori.persistence.HashMapKeyValueMap;
 import com.nominori.persistence.KeyValueMap;
 import com.nominori.persistence.StorageAdapter;
+import com.nominori.persistence.io.IoConfig;
+import com.nominori.persistence.io.WalKeyValueMap;
 import com.nominori.serialization.JavaSerializationEngine;
 import com.nominori.serialization.SerializationEngine;
+import jakarta.annotation.PreDestroy;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Produces;
+import jakarta.inject.Inject;
+import org.jboss.logging.Logger;
+
+import java.nio.file.Path;
 
 @ApplicationScoped
 public class DatabaseProducer {
 
+    private static final Logger log = Logger.getLogger(DatabaseProducer.class);
+
+    private final KvdbConfig config;
+    private KeyValueMap<String, byte[]> keyValueMap;
+
+    @Inject
+    public DatabaseProducer(KvdbConfig config) {
+        this.config = config;
+    }
+
     @Produces
     @ApplicationScoped
     public Database database() {
-        KeyValueMap<String, byte[]> keyValueMap = new HashMapKeyValueMap<>();
+        keyValueMap = createKeyValueMap();
         SerializationEngine serializationEngine = new JavaSerializationEngine();
         return new DatabaseEngine(new StorageAdapter(keyValueMap, serializationEngine));
+    }
+
+    private KeyValueMap<String, byte[]> createKeyValueMap() {
+        if (!config.enabled()) {
+            return new HashMapKeyValueMap<>();
+        }
+        IoConfig ioConfig = new IoConfig(
+                Path.of(config.dataDir()),
+                config.dbName(),
+                config.syncMode(),
+                config.walAutoCheckpoint(),
+                config.checkpointOnClose());
+        return new WalKeyValueMap(ioConfig);
+    }
+
+    @PreDestroy
+    void shutdown() {
+        if (keyValueMap instanceof AutoCloseable closeable) {
+            try {
+                closeable.close();
+            } catch (Exception e) {
+                log.warn("Failed to close key-value store", e);
+            }
+        }
     }
 }
