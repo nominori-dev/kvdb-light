@@ -1,11 +1,9 @@
 package com.nominori.dbms.cli;
 
-import com.nominori.model.Key;
 import org.junit.jupiter.api.Test;
 import picocli.CommandLine.TypeConversionException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class KeyConverterTest {
@@ -14,15 +12,14 @@ class KeyConverterTest {
 
     @Test
     void acceptsAlphanumericKey() {
-        Key key = converter.convert("user1");
+        String key = converter.convert("user1");
 
-        assertEquals("user1", key.getName());
-        assertNull(key.getExpirationTime());
+        assertEquals("user1", key);
     }
 
     @Test
     void acceptsKeyWithAllowedSymbols() {
-        assertEquals("user_1.name-2", converter.convert("user_1.name-2").getName());
+        assertEquals("user_1.name-2", converter.convert("user_1.name-2"));
     }
 
     @Test

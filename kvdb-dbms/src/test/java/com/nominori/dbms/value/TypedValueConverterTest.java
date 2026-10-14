@@ -1,5 +1,7 @@
 package com.nominori.dbms.value;
 
+import com.nominori.dbms.cli.TypedValueConverter;
+
 import org.junit.jupiter.api.Test;
 import picocli.CommandLine.TypeConversionException;
 

@@ -16,4 +16,12 @@ public interface Database {
     boolean delete(Key key);
 
     void update(Key key, Object value);
+    /** Begins a transaction owned by this thread. Other threads block until it ends. */
+    void begin();
+
+    /** Atomically commits the current thread's transaction. */
+    void commit();
+
+    /** Discards the current thread's transaction. */
+    void rollback();
 }

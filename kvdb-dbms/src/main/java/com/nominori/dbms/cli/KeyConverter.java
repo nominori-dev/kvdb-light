@@ -1,21 +1,17 @@
 package com.nominori.dbms.cli;
 
-import com.nominori.model.Key;
+import com.nominori.dbms.command.CommandParser;
 import picocli.CommandLine.ITypeConverter;
 import picocli.CommandLine.TypeConversionException;
 
-import java.util.regex.Pattern;
-
-public class KeyConverter implements ITypeConverter<Key> {
-
-    private static final Pattern KEY_PATTERN = Pattern.compile("[A-Za-z0-9._-]+");
-
+public class KeyConverter implements ITypeConverter<String> {
     @Override
-    public Key convert(String name) {
-        if (name == null || !KEY_PATTERN.matcher(name).matches()) {
-            throw new TypeConversionException(
-                    "invalid key '" + name + "'. Key must match [A-Za-z0-9._-]+");
+    public String convert(String name) {
+        try {
+            CommandParser.validateKey(name);
+            return name;
+        } catch (IllegalArgumentException e) {
+            throw new TypeConversionException(e.getMessage());
         }
-        return new Key(name, null);
     }
 }

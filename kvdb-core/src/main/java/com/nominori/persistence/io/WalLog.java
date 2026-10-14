@@ -6,6 +6,7 @@ import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -13,15 +14,18 @@ import java.util.List;
 public final class WalLog implements AutoCloseable {
 
     private static final byte[] MAGIC = "KVDB".getBytes(StandardCharsets.US_ASCII);
-    private static final int VERSION = 1;
+    private static final int VERSION = 2;
     private static final int HEADER_SIZE = 4 + 4 + 8;
 
-    private final RandomAccessFile file;
+    private RandomAccessFile file;
+    private final Path path;
+    private boolean failed;
     private final SyncMode syncMode;
     private long generation;
     private int frameCount;
 
-    private WalLog(RandomAccessFile file, SyncMode syncMode, long generation) {
+    private WalLog(Path path, RandomAccessFile file, SyncMode syncMode, long generation) {
+        this.path = path;
         this.file = file;
         this.syncMode = syncMode;
         this.generation = generation;
@@ -31,11 +35,37 @@ public final class WalLog implements AutoCloseable {
         if (!Files.exists(path)) {
             Files.createDirectories(path.toAbsolutePath().getParent());
             RandomAccessFile file = new RandomAccessFile(path.toFile(), "rw");
-            writeHeader(file, 1L);
-            return new WalLog(file, syncMode, 1L);
+            try {
+                writeHeader(file, 1L);
+                file.getFD().sync();
+                DbSnapshot.syncDirectory(path);
+                return new WalLog(path, file, syncMode, 1L);
+            } catch (IOException e) {
+                file.close();
+                throw e;
+            }
         }
         RandomAccessFile file = new RandomAccessFile(path.toFile(), "rw");
-        return new WalLog(file, syncMode, readHeader(file));
+        try {
+            long generation = readHeader(file);
+            file.seek(4);
+            if (file.readInt() == 1) {
+                Path upgrade = path.resolveSibling(path.getFileName() + ".upgrade");
+                Files.copy(path, upgrade, StandardCopyOption.REPLACE_EXISTING);
+                try (RandomAccessFile replacement = new RandomAccessFile(upgrade.toFile(), "rw")) {
+                    writeHeader(replacement, generation);
+                    replacement.getFD().sync();
+                }
+                Files.move(upgrade, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                DbSnapshot.syncDirectory(path);
+                file.close();
+                file = new RandomAccessFile(path.toFile(), "rw");
+            }
+            return new WalLog(path, file, syncMode, generation);
+        } catch (IOException e) {
+            file.close();
+            throw e;
+        }
     }
 
     private static void writeHeader(RandomAccessFile file, long generation) throws IOException {
@@ -56,20 +86,33 @@ public final class WalLog implements AutoCloseable {
             throw new IOException("WAL file is corrupt: bad magic");
         }
         int version = file.readInt();
-        if (version != VERSION) {
+        if (version != 1 && version != VERSION) {
             throw new IOException("WAL file is corrupt: unsupported version " + version);
         }
         return file.readLong();
     }
 
     public void append(byte op, String key, byte[] value) throws IOException {
-        byte[] frame = RecordCodec.encode(op, key, value);
-        file.seek(file.length());
-        file.write(frame);
-        if (syncMode == SyncMode.FULL) {
-            sync();
+        if (failed) {
+            throw new IOException("WAL is unusable; reopen the store");
         }
-        frameCount++;
+        byte[] frame = RecordCodec.encode(op, key, value);
+        long offset = file.length();
+        try {
+            file.seek(offset);
+            file.write(frame);
+            if (syncMode == SyncMode.FULL) sync();
+            frameCount++;
+        } catch (IOException e) {
+            try {
+                file.setLength(offset);
+                sync();
+            } catch (IOException cleanup) {
+                failed = true;
+                e.addSuppressed(cleanup);
+            }
+            throw e;
+        }
     }
 
     public List<Record> replayAndTruncate() throws IOException {
@@ -82,7 +125,13 @@ public final class WalLog implements AutoCloseable {
             if (record == null) {
                 break;
             }
-            records.add(record);
+            if (record.op() == RecordCodec.OP_BATCH) {
+                try {
+                    records.addAll(RecordCodec.decodeBatch(record.value()));
+                } catch (IOException e) { break; }
+            } else {
+                records.add(record);
+            }
             validEnd = file.getFilePointer();
             frameCount++;
         }
@@ -96,10 +145,25 @@ public final class WalLog implements AutoCloseable {
             return null;
         }
         try {
+            if (op != RecordCodec.OP_PUT && op != RecordCodec.OP_DELETE && op != RecordCodec.OP_BATCH) {
+                return null;
+            }
             int keyLen = file.readInt();
+            if (keyLen < 0 || keyLen > RecordCodec.MAX_FIELD_SIZE) {
+                return null;
+            }
+            if (keyLen > file.length() - file.getFilePointer()) {
+                return null;
+            }
             byte[] keyBytes = new byte[keyLen];
             file.readFully(keyBytes);
             int valueLen = file.readInt();
+            if (valueLen < 0 || valueLen > RecordCodec.MAX_FIELD_SIZE) {
+                return null;
+            }
+            if (valueLen > file.length() - file.getFilePointer()) {
+                return null;
+            }
             byte[] valueBytes = new byte[valueLen];
             file.readFully(valueBytes);
             int storedCrc = file.readInt();
@@ -114,13 +178,26 @@ public final class WalLog implements AutoCloseable {
     }
 
     public void reset() throws IOException {
-        generation++;
-        file.setLength(0);
-        writeHeader(file, generation);
-        if (syncMode != SyncMode.OFF) {
-            sync();
+        if (failed) {
+            throw new IOException("WAL is unusable; reopen the store");
         }
-        frameCount = 0;
+        Path tmp = path.resolveSibling(path.getFileName() + ".reset");
+        try (RandomAccessFile replacement = new RandomAccessFile(tmp.toFile(), "rw")) {
+            replacement.setLength(0);
+            writeHeader(replacement, generation + 1);
+            replacement.getFD().sync();
+        }
+        try {
+            Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            DbSnapshot.syncDirectory(path);
+            file.close();
+            file = new RandomAccessFile(path.toFile(), "rw");
+            generation++;
+            frameCount = 0;
+        } catch (IOException e) {
+            failed = true;
+            throw e;
+        }
     }
 
     public int frameCount() {

@@ -19,6 +19,13 @@ public final class IoConfig {
     }
 
     public IoConfig(Path dataDir, String dbName, SyncMode syncMode, int walAutoCheckpoint, boolean checkpointOnClose) {
+        if (walAutoCheckpoint < 1) {
+            throw new IllegalArgumentException("WAL checkpoint threshold must be positive");
+        }
+        java.util.Objects.requireNonNull(dataDir, "dataDir");
+        java.util.Objects.requireNonNull(syncMode, "syncMode");
+        if (dbName == null || !dbName.matches("[A-Za-z0-9._-]+"))
+            throw new IllegalArgumentException("Invalid database name");
         this.dataDir = dataDir;
         this.dbName = dbName;
         this.syncMode = syncMode;

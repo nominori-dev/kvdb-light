@@ -9,9 +9,10 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.channels.FileChannel;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -58,10 +59,13 @@ public final class DbSnapshot {
             fos.getFD().sync();
         }
 
-        try {
-            Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (AtomicMoveNotSupportedException e) {
-            Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING);
+        Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        syncDirectory(path);
+    }
+
+    static void syncDirectory(Path path) throws IOException {
+        try (FileChannel directory = FileChannel.open(path.toAbsolutePath().getParent(), StandardOpenOption.READ)) {
+            directory.force(true);
         }
     }
 
@@ -83,13 +87,18 @@ public final class DbSnapshot {
                 throw new IOException("Snapshot file is corrupt: unsupported version " + version);
             }
             long count = in.readLong();
+            if (count < 0 || count > Files.size(path) / 8) throw new IOException("Invalid snapshot count");
             storedChecksum = in.readInt();
 
             for (long i = 0; i < count; i++) {
                 int keyLen = in.readInt();
+                RecordCodec.validateLength(keyLen);
+                if (keyLen > Files.size(path)) throw new IOException("Invalid snapshot key length");
                 byte[] key = new byte[keyLen];
                 in.readFully(key);
                 int valueLen = in.readInt();
+                RecordCodec.validateLength(valueLen);
+                if (valueLen > Files.size(path)) throw new IOException("Invalid snapshot value length");
                 byte[] value = new byte[valueLen];
                 in.readFully(value);
 

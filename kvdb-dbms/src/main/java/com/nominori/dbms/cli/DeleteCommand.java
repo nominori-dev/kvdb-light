@@ -1,21 +1,16 @@
 package com.nominori.dbms.cli;
 
-import com.nominori.model.Key;
+import com.nominori.dbms.api.DbmsCommand;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Parameters;
 
 @Command(name = "delete", description = "Delete a key.")
 public class DeleteCommand extends BaseCommand {
-
     @Parameters(index = "0", paramLabel = "<key>", converter = KeyConverter.class, description = "Key name.")
-    Key key;
+    String key;
 
     @Override
     public void run() {
-        if (database.delete(key)) {
-            out("Deleted: " + key.getName());
-        } else {
-            err("Not found: " + key.getName());
-        }
+        execute(new DbmsCommand.Delete(key));
     }
 }

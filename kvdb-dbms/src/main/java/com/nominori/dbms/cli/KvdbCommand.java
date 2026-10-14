@@ -1,5 +1,7 @@
 package com.nominori.dbms.cli;
 
+import com.nominori.dbms.command.CommandParser;
+
 import io.quarkus.picocli.runtime.annotations.TopCommand;
 import io.quarkus.runtime.QuarkusApplication;
 import io.quarkus.runtime.annotations.QuarkusMain;
@@ -10,29 +12,35 @@ import picocli.CommandLine.Command;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
-import java.util.ArrayList;
-import java.util.List;
 
 @QuarkusMain
 @TopCommand
-@Command(name = "kvdb", mixinStandardHelpOptions = true, description = "kvdb-light in-memory key-value console.",
-        subcommands = {PutCommand.class, GetCommand.class, DeleteCommand.class, UpdateCommand.class})
+@Command(name = "kvdb", mixinStandardHelpOptions = true, description = "kvdb-light console and WebSocket DBMS.",
+        subcommands = {PutCommand.class, GetCommand.class, DeleteCommand.class, UpdateCommand.class,
+                BeginCommand.class, CommitCommand.class, RollbackCommand.class, ServeCommand.class})
 public class KvdbCommand implements QuarkusApplication {
 
     @Inject
     CommandLine.IFactory factory;
 
+    @Inject
+    CliAdapter adapter;
+
     @Override
     public int run(String... args) {
         CommandLine commandLine = new CommandLine(this, factory);
-        if (args.length > 0) {
-            if (args.length == 1 && "help".equalsIgnoreCase(args[0])) {
-                commandLine.usage(System.out);
-                return 0;
+        try {
+            if (args.length > 0) {
+                if (args.length == 1 && "help".equalsIgnoreCase(args[0])) {
+                    commandLine.usage(System.out);
+                    return 0;
+                }
+                return commandLine.execute(args);
             }
-            return commandLine.execute(args);
+            return interactive(commandLine);
+        } finally {
+            adapter.close();
         }
-        return interactive(commandLine);
     }
 
     private int interactive(CommandLine commandLine) {
@@ -61,7 +69,13 @@ public class KvdbCommand implements QuarkusApplication {
                 commandLine.usage(System.out);
                 continue;
             }
-            String[] tokens = tokenize(line);
+            String[] tokens;
+            try {
+                tokens = tokenize(line);
+            } catch (IllegalArgumentException e) {
+                System.err.println(e.getMessage());
+                continue;
+            }
             if (tokens.length == 0) {
                 continue;
             }
@@ -71,29 +85,6 @@ public class KvdbCommand implements QuarkusApplication {
     }
 
     static String[] tokenize(String line) {
-        List<String> tokens = new ArrayList<>();
-        StringBuilder current = new StringBuilder();
-        boolean inQuotes = false;
-        boolean hasToken = false;
-        for (int i = 0; i < line.length(); i++) {
-            char c = line.charAt(i);
-            if (c == '"') {
-                inQuotes = !inQuotes;
-                hasToken = true;
-            } else if (Character.isWhitespace(c) && !inQuotes) {
-                if (hasToken) {
-                    tokens.add(current.toString());
-                    current.setLength(0);
-                    hasToken = false;
-                }
-            } else {
-                current.append(c);
-                hasToken = true;
-            }
-        }
-        if (hasToken) {
-            tokens.add(current.toString());
-        }
-        return tokens.toArray(new String[0]);
+        return CommandParser.tokenize(line).toArray(String[]::new);
     }
 }

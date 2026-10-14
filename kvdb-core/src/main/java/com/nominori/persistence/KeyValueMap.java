@@ -13,4 +13,14 @@ public interface KeyValueMap<K, V> {
     boolean containsKey(K key);
 
     void update(K key, V value);
+
+    boolean updateIfPresent(K key, V value);
+    /** Begins a transaction owned by this thread. Other threads block until it ends. */
+    void begin();
+
+    /** Atomically commits the current thread's transaction. */
+    void commit();
+
+    /** Discards the current thread's transaction. */
+    void rollback();
 }

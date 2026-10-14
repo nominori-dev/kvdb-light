@@ -30,12 +30,17 @@ public class StorageAdapter {
     }
 
     public boolean update(Entry<Object> entry) {
-        Key key = entry.key();
-        if (!keyValueMap.containsKey(key.getName())) {
-            return false;
-        }
-        keyValueMap.update(key.getName(), serializationEngine.serialize(entry));
-        return true;
+        return keyValueMap.updateIfPresent(entry.key().getName(), serializationEngine.serialize(entry));
+    }
+
+    public void begin() {
+        keyValueMap.begin();
+    }
+    public void commit() {
+        keyValueMap.commit();
+    }
+    public void rollback() {
+        keyValueMap.rollback();
     }
 
     @SuppressWarnings("unchecked")

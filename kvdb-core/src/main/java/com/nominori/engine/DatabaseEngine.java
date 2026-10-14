@@ -50,4 +50,18 @@ public class DatabaseEngine implements Database {
             throw new RecordNotFoundException("Record not found: " + key.getName());
         }
     }
+    @Override
+    public void begin() {
+        storageAdapter.begin();
+    }
+
+    @Override
+    public void commit() {
+        storageAdapter.commit();
+    }
+
+    @Override
+    public void rollback() {
+        storageAdapter.rollback();
+    }
 }
