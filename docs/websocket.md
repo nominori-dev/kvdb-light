@@ -11,6 +11,28 @@ Connect to `ws://127.0.0.1:8080/ws/cli`. `serve` stays running until shutdown an
 
 Set `QUARKUS_HTTP_PORT` to change the port or `QUARKUS_HTTP_HOST` to change the loopback binding. Disk persistence is opt-in: set `KVDB_ENABLED=true`; the existing `KVDB_DATA_DIR`, `KVDB_DB_NAME`, and other persistence options apply to both adapters.
 
+## Docker
+
+Build from the repository root and start the WebSocket server:
+
+```sh
+docker build -t kvdb-light .
+docker run --rm -p 127.0.0.1:8080:8080 kvdb-light
+```
+
+The multi-stage build uses the Maven wrapper and copies only the packaged application into a [Distroless Java 21 runtime](https://github.com/GoogleContainerTools/distroless). It runs as UID/GID `65532`, listens on all container interfaces, and defaults to `serve`. Persistence remains opt-in; enable it with a named volume:
+
+```sh
+docker run --rm -p 127.0.0.1:8080:8080 \
+  -e KVDB_ENABLED=true -v kvdb-data:/data kvdb-light
+```
+
+For the interactive console, override the entrypoint to start without `serve`:
+
+```sh
+docker run --rm -it --entrypoint /usr/bin/java kvdb-light -jar /app/quarkus-run.jar
+```
+
 ## Requests
 
 Send one command in each WebSocket text message:
