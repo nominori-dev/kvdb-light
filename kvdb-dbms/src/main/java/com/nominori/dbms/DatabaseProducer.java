@@ -5,8 +5,8 @@ import com.nominori.engine.DatabaseEngine;
 import com.nominori.persistence.HashMapKeyValueMap;
 import com.nominori.persistence.KeyValueMap;
 import com.nominori.persistence.StorageAdapter;
+import com.nominori.persistence.io.DiskStore;
 import com.nominori.persistence.io.IoConfig;
-import com.nominori.persistence.io.WalKeyValueMap;
 import com.nominori.serialization.JavaSerializationEngine;
 import com.nominori.serialization.SerializationEngine;
 import jakarta.annotation.PreDestroy;
@@ -48,7 +48,9 @@ public class DatabaseProducer {
                 config.syncMode(),
                 config.walAutoCheckpoint(),
                 config.checkpointOnClose());
-        return new WalKeyValueMap(ioConfig);
+        DiskStore store = DiskStore.open(ioConfig, config.nativeStore());
+        log.debugf("Disk storage engine: %s", store.getClass().getSimpleName());
+        return store;
     }
 
     @PreDestroy

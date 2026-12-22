@@ -20,4 +20,60 @@
         </dependency>
     </dependencies>
 
+    <profiles>
+        <profile>
+            <!-- Builds kvdb-native with cargo and bundles it. Add -Dexec.skip to bundle an existing build. -->
+            <id>rust</id>
+            <build>
+                <resources>
+                    <resource>
+                        <directory>src/main/resources</directory>
+                    </resource>
+                    <resource>
+                        <!-- Must match the lookup in NativeStore.java. -->
+                        <directory>../kvdb-native/target/release</directory>
+                        <targetPath>native/${os.name}-${os.arch}</targetPath>
+                        <includes>
+                            <include>libkvdb_native.so</include>
+                            <include>libkvdb_native.dylib</include>
+                        </includes>
+                    </resource>
+                </resources>
+                <plugins>
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>exec-maven-plugin</artifactId>
+                        <version>${exec-plugin.version}</version>
+                        <executions>
+                            <execution>
+                                <id>cargo-build</id>
+                                <phase>generate-resources</phase>
+                                <goals>
+                                    <goal>exec</goal>
+                                </goals>
+                                <configuration>
+                                    <executable>cargo</executable>
+                                    <workingDirectory>../kvdb-native</workingDirectory>
+                                    <arguments>
+                                        <argument>build</argument>
+                                        <argument>--release</argument>
+                                        <argument>--locked</argument>
+                                    </arguments>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <configuration>
+                            <systemPropertyVariables>
+                                <kvdb.test.native-required>true</kvdb.test.native-required>
+                            </systemPropertyVariables>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+
 </project>

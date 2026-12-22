@@ -10,7 +10,14 @@ permissions:
 
 jobs:
   test:
+    name: test (${{ matrix.engine }})
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - engine: java
+          - engine: rust
+            profile: -Prust
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -18,5 +25,12 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: maven
+      - name: Check and test the Rust crate
+        if: matrix.engine == 'rust'
+        working-directory: kvdb-native
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
       - name: Build and test
-        run: ./mvnw -B -ntp verify
+        run: ./mvnw -B -ntp verify ${{ matrix.profile }}
