@@ -12,6 +12,7 @@ snapshots, transactions and crash recovery. It runs as an interactive console or
 - Crash recovery that replays the WAL and truncates torn tails
 - Transactions: `begin`, `commit`, `rollback`; a commit is written as one atomic WAL frame
 - Three sync modes (`FULL`, `NORMAL`, `OFF`) to trade durability for speed
+- Optional Rust storage engine, called through JNI, using the same files as the Java one
 - One command layer shared by the console and the WebSocket API
 
 ## Quick start
@@ -35,6 +36,9 @@ put account_b int:110
 commit
 ```
 
+To bundle the Rust storage engine, build with `./mvnw package -Prust` (needs `cargo`; Linux or macOS). See
+[kvdb-native](kvdb-native/README.md) for what it speeds up.
+
 Data stays in memory unless `KVDB_ENABLED=true` is set. Docker and the JSON protocol are described in
 [docs/websocket.md](docs/websocket.md).
 
@@ -49,6 +53,7 @@ WebSocket â”˜                                                                  â
 | Module | Role |
 | --- | --- |
 | `kvdb-core` | The database engine: API, storage, WAL, transactions. No framework dependencies. |
+| `kvdb-native` | Optional Rust implementation of the disk store. |
 | `kvdb-dbms` | Quarkus application with the console and the WebSocket endpoint. |
 
 Reads are served from memory. In `FULL` mode each write is appended to the WAL and synced before memory changes.
@@ -71,6 +76,7 @@ A checkpoint writes a new snapshot atomically and starts a fresh log.
 | `KVDB_SYNC_MODE` | `FULL` | `FULL`, `NORMAL` or `OFF` |
 | `KVDB_WAL_AUTO_CHECKPOINT` | `1000` | WAL frames before an automatic checkpoint |
 | `KVDB_CHECKPOINT_ON_CLOSE` | `true` | Write a snapshot on shutdown |
+| `KVDB_NATIVE_STORE` | `AUTO` | Rust engine: `AUTO` (use it if bundled), `OFF`, or `REQUIRED` (fail without it) |
 
 ## Tests and design notes
 

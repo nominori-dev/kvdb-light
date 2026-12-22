@@ -1,14 +1,9 @@
 package com.nominori.persistence.io;
 
-import com.nominori.persistence.KeyValueMap;
 import com.nominori.exception.DatabaseException;
 import com.nominori.exception.TransactionException;
 import java.io.IOException;
 import java.nio.file.Files;
-import java.nio.file.StandardOpenOption;
-import java.nio.channels.FileChannel;
-import java.nio.channels.FileLock;
-import java.nio.channels.OverlappingFileLockException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -16,12 +11,11 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.locks.ReentrantLock;
 
-public class WalKeyValueMap implements KeyValueMap<String, byte[]>, AutoCloseable {
+public class WalKeyValueMap implements DiskStore {
     private final Map<String, byte[]> store = new HashMap<>();
     private final IoConfig config;
     private final WalLog wal;
-    private final FileChannel lockFile;
-    private final FileLock fileLock;
+    private final DatabaseLock databaseLock;
     private final ReentrantLock lock = new ReentrantLock();
     private Map<String, byte[]> backup;
     private final List<Record> pending = new ArrayList<>();
@@ -31,26 +25,14 @@ public class WalKeyValueMap implements KeyValueMap<String, byte[]>, AutoCloseabl
     public WalKeyValueMap(IoConfig config) {
         this.config = config;
         WalLog opened = null;
-        FileChannel acquired = null;
-        FileLock acquiredLock = null;
+        DatabaseLock acquired = null;
         try {
-            Files.createDirectories(config.dataDir());
-            acquired = FileChannel.open(config.dataDir().resolve(config.dbName() + ".db-lock"),
-                    StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-            try {
-                acquiredLock = acquired.tryLock();
-            } catch (OverlappingFileLockException e) {
-                throw new IOException("Database is already open", e);
-            }
-            if (acquiredLock == null) {
-                throw new IOException("Database is already open");
-            }
+            acquired = DatabaseLock.acquire(config);
             store.putAll(DbSnapshot.read(config.dbFile()));
             opened = WalLog.open(config.walFile(), config.syncMode());
             for (Record record : opened.replayAndTruncate()) apply(record);
             this.wal = opened;
-            this.lockFile = acquired;
-            this.fileLock = acquiredLock;
+            this.databaseLock = acquired;
         } catch (IOException e) {
             if (opened != null) {
                 try { opened.close(); } catch (IOException close) { e.addSuppressed(close); }
@@ -215,6 +197,7 @@ public class WalKeyValueMap implements KeyValueMap<String, byte[]>, AutoCloseabl
         lock.unlock();
     }
 
+    @Override
     public void checkpoint() {
         lock.lock();
         try {
@@ -250,11 +233,7 @@ public class WalKeyValueMap implements KeyValueMap<String, byte[]>, AutoCloseabl
                         DbSnapshot.syncDirectory(config.walFile());
                     }
                 } finally {
-                    try {
-                        fileLock.release();
-                    } finally {
-                        lockFile.close();
-                    }
+                    databaseLock.close();
                 }
             }
         } catch (IOException e) {

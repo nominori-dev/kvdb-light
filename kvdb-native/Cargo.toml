@@ -1,0 +1,24 @@
+[package]
+name = "kvdb-native"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Native disk storage engine for kvdb-light, called from Java through JNI"
+
+[lib]
+name = "kvdb_native"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+crc32fast = "1.5"
+jni = "0.21.1"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = "debuginfo"
+# Panics must unwind: the JNI layer turns them into Java exceptions.
+panic = "unwind"

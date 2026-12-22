@@ -17,6 +17,11 @@ class WalKeyValueMapTest {
     @TempDir
     Path tempDir;
 
+    /** Overridden to run the same tests against the native engine. */
+    DiskStore open(IoConfig config) {
+        return new WalKeyValueMap(config);
+    }
+
     private IoConfig config(boolean checkpointOnClose) {
         return new IoConfig(tempDir, "kvdb", SyncMode.OFF, 1000, checkpointOnClose);
     }
@@ -24,11 +29,11 @@ class WalKeyValueMapTest {
     @Test
     void persistsAcrossReopenWithoutCheckpoint() {
         IoConfig config = config(false);
-        try (WalKeyValueMap map = new WalKeyValueMap(config)) {
+        try (DiskStore map = open(config)) {
             map.put("key", "value".getBytes(StandardCharsets.UTF_8));
         }
 
-        try (WalKeyValueMap map = new WalKeyValueMap(config)) {
+        try (DiskStore map = open(config)) {
             assertArrayEquals("value".getBytes(StandardCharsets.UTF_8), map.get("key").orElseThrow());
         }
     }
@@ -36,12 +41,12 @@ class WalKeyValueMapTest {
     @Test
     void deletePersistsAcrossReopen() {
         IoConfig config = config(false);
-        try (WalKeyValueMap map = new WalKeyValueMap(config)) {
+        try (DiskStore map = open(config)) {
             map.put("key", "value".getBytes(StandardCharsets.UTF_8));
             map.delete("key");
         }
 
-        try (WalKeyValueMap map = new WalKeyValueMap(config)) {
+        try (DiskStore map = open(config)) {
             assertTrue(map.get("key").isEmpty());
         }
     }
@@ -49,14 +54,14 @@ class WalKeyValueMapTest {
     @Test
     void checkpointOnCloseFoldsWalIntoSnapshotAndDeletesWal() {
         IoConfig config = config(true);
-        try (WalKeyValueMap map = new WalKeyValueMap(config)) {
+        try (DiskStore map = open(config)) {
             map.put("key", "value".getBytes(StandardCharsets.UTF_8));
         }
 
         assertFalse(Files.exists(config.walFile()));
         assertTrue(Files.exists(config.dbFile()));
 
-        try (WalKeyValueMap map = new WalKeyValueMap(config)) {
+        try (DiskStore map = open(config)) {
             assertArrayEquals("value".getBytes(StandardCharsets.UTF_8), map.get("key").orElseThrow());
         }
     }
@@ -64,12 +69,12 @@ class WalKeyValueMapTest {
     @Test
     void updateReplacesValueAcrossReopen() {
         IoConfig config = config(false);
-        try (WalKeyValueMap map = new WalKeyValueMap(config)) {
+        try (DiskStore map = open(config)) {
             map.put("key", "old".getBytes(StandardCharsets.UTF_8));
             map.update("key", "new".getBytes(StandardCharsets.UTF_8));
         }
 
-        try (WalKeyValueMap map = new WalKeyValueMap(config)) {
+        try (DiskStore map = open(config)) {
             assertArrayEquals("new".getBytes(StandardCharsets.UTF_8), map.get("key").orElseThrow());
         }
     }
@@ -77,7 +82,7 @@ class WalKeyValueMapTest {
     @Test
     void recoversFromTornWrite() throws Exception {
         IoConfig config = config(false);
-        try (WalKeyValueMap map = new WalKeyValueMap(config)) {
+        try (DiskStore map = open(config)) {
             map.put("key", "value".getBytes(StandardCharsets.UTF_8));
         }
 
@@ -86,7 +91,7 @@ class WalKeyValueMapTest {
             raf.write(new byte[]{9, 9, 9, 9, 9, 9, 9, 9, 9, 9});
         }
 
-        try (WalKeyValueMap map = new WalKeyValueMap(config)) {
+        try (DiskStore map = open(config)) {
             assertArrayEquals("value".getBytes(StandardCharsets.UTF_8), map.get("key").orElseThrow());
         }
     }
@@ -94,13 +99,13 @@ class WalKeyValueMapTest {
     @Test
     void autoCheckpointResetsWal() {
         IoConfig config = new IoConfig(tempDir, "kvdb", SyncMode.OFF, 2, false);
-        try (WalKeyValueMap map = new WalKeyValueMap(config)) {
+        try (DiskStore map = open(config)) {
             map.put("a", "1".getBytes(StandardCharsets.UTF_8));
             map.put("b", "2".getBytes(StandardCharsets.UTF_8));
             map.put("c", "3".getBytes(StandardCharsets.UTF_8));
         }
 
-        try (WalKeyValueMap map = new WalKeyValueMap(config)) {
+        try (DiskStore map = open(config)) {
             assertArrayEquals("1".getBytes(StandardCharsets.UTF_8), map.get("a").orElseThrow());
             assertArrayEquals("3".getBytes(StandardCharsets.UTF_8), map.get("c").orElseThrow());
         }
@@ -109,7 +114,7 @@ class WalKeyValueMapTest {
     @Test
     void containsKeyAndDeleteReflectState() {
         IoConfig config = config(false);
-        try (WalKeyValueMap map = new WalKeyValueMap(config)) {
+        try (DiskStore map = open(config)) {
             assertFalse(map.containsKey("key"));
 
             map.put("key", "value".getBytes(StandardCharsets.UTF_8));

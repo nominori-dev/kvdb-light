@@ -1,5 +1,6 @@
 package com.nominori.dbms;
 
+import com.nominori.persistence.io.NativeMode;
 import com.nominori.persistence.io.SyncMode;
 import io.smallrye.config.ConfigMapping;
 import io.smallrye.config.WithDefault;
@@ -24,4 +25,7 @@ public interface KvdbConfig {
 
     @WithDefault("true")
     boolean checkpointOnClose();
+
+    @WithDefault("AUTO")
+    NativeMode nativeStore();
 }
