@@ -7,7 +7,7 @@ import com.nominori.persistence.KeyValueMap;
 import com.nominori.persistence.StorageAdapter;
 import com.nominori.persistence.io.DiskStore;
 import com.nominori.persistence.io.IoConfig;
-import com.nominori.serialization.JavaSerializationEngine;
+import com.nominori.serialization.BinarySerializationEngine;
 import com.nominori.serialization.SerializationEngine;
 import jakarta.annotation.PreDestroy;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -34,7 +34,7 @@ public class DatabaseProducer {
     @ApplicationScoped
     public Database database() {
         keyValueMap = createKeyValueMap();
-        SerializationEngine serializationEngine = new JavaSerializationEngine();
+        SerializationEngine serializationEngine = new BinarySerializationEngine();
         return new DatabaseEngine(new StorageAdapter(keyValueMap, serializationEngine));
     }
 

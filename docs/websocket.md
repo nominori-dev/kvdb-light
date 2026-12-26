@@ -50,11 +50,11 @@ rollback
 help
 ```
 
-Keys match `[A-Za-z0-9._-]+`. Values use `str:`, `int:`, `long:`, `double:`, or `bool:`. Double quotes group values containing spaces; an empty string is `str:""`. TTL is a non-negative integer count of seconds and is valid for put only. `exit`, `quit`, and `serve` are console lifecycle actions; close the WebSocket to end a remote session.
+Keys match `[A-Za-z0-9._:-]+`. Values use `str:`, `int:`, `long:`, `double:`, or `bool:`. Double quotes group values containing spaces; an empty string is `str:""`. TTL is a non-negative integer count of seconds and is valid for put only. `exit`, `quit`, and `serve` are console lifecycle actions; close the WebSocket to end a remote session.
 
 ## Responses
 
-Each text message produces one JSON response, in request order. There are no unsolicited welcome messages. Example responses:
+Each text message produces one JSON response, in request order. A client may send further commands without waiting for the responses, which is much faster for bulk work; the server stops reading from a connection while 1,024 responses are pending. There are no unsolicited welcome messages. Example responses:
 
 ```json
 {"ok":true,"code":"OK"}
@@ -107,4 +107,4 @@ db.onmessage = ({ data }) => {
 };
 ```
 
-The endpoint uses Quarkus WebSockets Next with asynchronous callbacks and connection-scoped state, following the [official reference](https://quarkus.io/guides/websockets-next-reference/).
+The endpoint uses the Vert.x WebSocket that Quarkus is built on. [ADR 9](adr/0009-request-batching-and-resp.md) explains why.

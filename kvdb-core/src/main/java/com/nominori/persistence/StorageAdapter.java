@@ -42,6 +42,9 @@ public class StorageAdapter {
     public void rollback() {
         keyValueMap.rollback();
     }
+    public void group(Runnable work) {
+        keyValueMap.group(work);
+    }
 
     @SuppressWarnings("unchecked")
     private Entry<Object> deserialize(byte[] bytes) {

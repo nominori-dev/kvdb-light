@@ -156,6 +156,16 @@ impl Store {
         Ok(())
     }
 
+    pub fn begin_group(&mut self) -> Result<(), Error> {
+        self.wal.begin_group();
+        Ok(())
+    }
+
+    /// On an error, none of the group's writes may be reported as successful.
+    pub fn end_group(&mut self) -> Result<(), Error> {
+        Ok(self.wal.end_group()?)
+    }
+
     pub fn begin(&mut self) -> Result<(), Error> {
         if self.transaction.is_some() {
             return Err(Error::Rejected("Nested transactions are not supported"));
@@ -258,6 +268,25 @@ mod tests {
         let store = open(&dir);
         assert_eq!(store.get(b"a"), Some(&b"1"[..]));
         assert!(!store.contains(b"b"));
+    }
+
+    #[test]
+    fn group_survives_reopen_and_failed_group_does_not() {
+        let dir = TempDir::new().unwrap();
+        let mut store = open(&dir);
+        store.begin_group().unwrap();
+        store.put(b"a", b"1").unwrap();
+        store.put(b"b", b"2").unwrap();
+        store.end_group().unwrap();
+        store.begin_group().unwrap();
+        store.put(b"a", b"3").unwrap();
+        store.delete(b"b").unwrap();
+        store.wal.break_syncs();
+        assert!(matches!(store.end_group(), Err(Error::Io(_))));
+        drop(store);
+        let store = open(&dir);
+        assert_eq!(store.get(b"a"), Some(&b"1"[..]));
+        assert_eq!(store.get(b"b"), Some(&b"2"[..]));
     }
 
     #[test]

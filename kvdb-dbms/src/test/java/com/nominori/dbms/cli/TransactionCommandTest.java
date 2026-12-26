@@ -5,7 +5,7 @@ import com.nominori.dbms.command.DatabaseCommandService;
 import com.nominori.model.Key;
 import com.nominori.persistence.HashMapKeyValueMap;
 import com.nominori.persistence.StorageAdapter;
-import com.nominori.serialization.JavaSerializationEngine;
+import com.nominori.serialization.BinarySerializationEngine;
 import org.junit.jupiter.api.Test;
 import picocli.CommandLine;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class TransactionCommandTest {
     @Test
     void commandsShareTransactionAcrossInteractiveInvocations() {
-        var database = new DatabaseEngine(new StorageAdapter(new HashMapKeyValueMap<>(), new JavaSerializationEngine()));
+        var database = new DatabaseEngine(new StorageAdapter(new HashMapKeyValueMap<>(), new BinarySerializationEngine()));
         try (var service = new DatabaseCommandService(database); var adapter = new CliAdapter(service)) {
             CommandLine.IFactory factory = new CommandLine.IFactory() {
                 @Override

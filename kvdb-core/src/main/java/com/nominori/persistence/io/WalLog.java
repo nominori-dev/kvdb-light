@@ -23,6 +23,10 @@ public final class WalLog implements AutoCloseable {
     private final SyncMode syncMode;
     private long generation;
     private int frameCount;
+    private boolean grouping;
+    /** End of the synced part while later frames wait for {@link #endGroup}, otherwise -1. */
+    private long syncedEnd = -1;
+    private boolean syncFailed;
 
     private WalLog(Path path, RandomAccessFile file, SyncMode syncMode, long generation) {
         this.path = path;
@@ -101,7 +105,10 @@ public final class WalLog implements AutoCloseable {
         try {
             file.seek(offset);
             file.write(frame);
-            if (syncMode == SyncMode.FULL) sync();
+            if (syncMode == SyncMode.FULL) {
+                if (!grouping) sync();
+                else if (syncedEnd < 0) syncedEnd = offset;
+            }
             frameCount++;
         } catch (IOException e) {
             try {
@@ -194,6 +201,7 @@ public final class WalLog implements AutoCloseable {
             file = new RandomAccessFile(path.toFile(), "rw");
             generation++;
             frameCount = 0;
+            syncedEnd = -1;
         } catch (IOException e) {
             failed = true;
             throw e;
@@ -209,7 +217,42 @@ public final class WalLog implements AutoCloseable {
     }
 
     public void sync() throws IOException {
-        file.getFD().sync();
+        if (syncFailed) {
+            // The OS may have dropped the unwritten data, so a retry could succeed without saving it.
+            throw new IOException("An earlier WAL sync failed");
+        }
+        try {
+            file.getFD().sync();
+            syncedEnd = -1;
+        } catch (IOException e) {
+            syncFailed = true;
+            throw e;
+        }
+    }
+
+    /** Lets appends skip their own sync until {@link #endGroup}. */
+    void beginGroup() {
+        grouping = true;
+    }
+
+    /** Syncs the frames appended since {@link #beginGroup}, or tries to remove them if that fails. */
+    void endGroup() throws IOException {
+        grouping = false;
+        if (syncedEnd < 0) {
+            return;
+        }
+        long end = syncedEnd;
+        try {
+            sync();
+        } catch (IOException e) {
+            failed = true;
+            try {
+                file.setLength(end);
+            } catch (IOException cleanup) {
+                e.addSuppressed(cleanup);
+            }
+            throw e;
+        }
     }
 
     @Override

@@ -5,7 +5,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 public enum ValueType {
-    STR(".*"),
+    STR(null),
     INT("-?\\d+"),
     LONG("-?\\d+"),
     DOUBLE("-?\\d+(\\.\\d+)?([eE][+-]?\\d+)?"),
@@ -14,7 +14,7 @@ public enum ValueType {
     private final Pattern pattern;
 
     ValueType(String regex) {
-        this.pattern = Pattern.compile(regex);
+        this.pattern = regex == null ? null : Pattern.compile(regex);
     }
 
     public static ValueType fromName(String name) {
@@ -33,8 +33,14 @@ public enum ValueType {
                 .collect(Collectors.joining(", "));
     }
 
+    /** Searches for each character in turn, which is much faster than a regex on long text. */
+    private static boolean hasLineTerminator(String text) {
+        return text.indexOf('\n') >= 0 || text.indexOf('\r') >= 0 || text.indexOf('\u0085') >= 0
+                || text.indexOf('\u2028') >= 0 || text.indexOf('\u2029') >= 0;
+    }
+
     public Object parse(String literal) {
-        if (!pattern.matcher(literal).matches()) {
+        if (this == STR ? hasLineTerminator(literal) : !pattern.matcher(literal).matches()) {
             throw new IllegalArgumentException("invalid " + name().toLowerCase() + " literal: " + literal);
         }
         try {

@@ -64,4 +64,9 @@ public class DatabaseEngine implements Database {
     public void rollback() {
         storageAdapter.rollback();
     }
+
+    @Override
+    public void group(Runnable work) {
+        storageAdapter.group(work);
+    }
 }

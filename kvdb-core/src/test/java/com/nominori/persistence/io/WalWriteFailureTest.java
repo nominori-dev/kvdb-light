@@ -25,6 +25,32 @@ class WalWriteFailureTest {
     }
 
     @Test
+    void failedGroupSyncReportsFailureAndDoesNotReachRecovery() throws Exception {
+        IoConfig config = config();
+        try (var map = new WalKeyValueMap(config)) {
+            map.put("key", new byte[]{1});
+            var walField = WalKeyValueMap.class.getDeclaredField("wal");
+            walField.setAccessible(true);
+            var syncFailed = WalLog.class.getDeclaredField("syncFailed");
+            syncFailed.setAccessible(true);
+            assertThrows(DatabaseException.class, () -> map.group(() -> {
+                map.put("key", new byte[]{2});
+                map.put("new", new byte[]{3});
+                try {
+                    syncFailed.setBoolean(walField.get(map), true);
+                } catch (IllegalAccessException e) {
+                    throw new AssertionError(e);
+                }
+            }));
+            assertThrows(DatabaseException.class, () -> map.get("key"));
+        }
+        try (var map = new WalKeyValueMap(config)) {
+            assertArrayEquals(new byte[]{1}, map.get("key").orElseThrow());
+            assertFalse(map.containsKey("new"));
+        }
+    }
+
+    @Test
     void failedWriteDoesNotReachSnapshotOrRecovery() throws Exception {
         IoConfig config = config();
         try (var map = new WalKeyValueMap(config)) {

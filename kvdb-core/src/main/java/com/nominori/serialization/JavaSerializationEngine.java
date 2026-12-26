@@ -8,7 +8,7 @@ import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 
-// TODO: temporary solution, will be replaced with a custom serialization engine
+/** Java object serialization. {@link BinarySerializationEngine} uses it for values it has no format for. */
 public class JavaSerializationEngine implements SerializationEngine {
 
     @Override

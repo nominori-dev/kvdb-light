@@ -28,8 +28,13 @@ class KeyConverterTest {
     }
 
     @Test
-    void rejectsColon() {
-        assertThrows(TypeConversionException.class, () -> converter.convert("user:1"));
+    void acceptsColon() {
+        assertEquals("user:1", converter.convert("user:1"));
+    }
+
+    @Test
+    void rejectsOtherSymbols() {
+        assertThrows(TypeConversionException.class, () -> converter.convert("user/1"));
     }
 
     @Test

@@ -1,6 +1,6 @@
 # 7. DBMS command port with console and WebSocket adapters
 
-Status: Accepted
+Status: Accepted. [ADR 9](0009-request-batching-and-resp.md) replaces the one-message-at-a-time processing described below.
 
 ## Decision
 

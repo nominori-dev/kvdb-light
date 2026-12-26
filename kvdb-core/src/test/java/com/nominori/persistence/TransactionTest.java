@@ -10,7 +10,7 @@ import com.nominori.persistence.io.IoConfig;
 import com.nominori.persistence.io.NativeMode;
 import com.nominori.persistence.io.SyncMode;
 import com.nominori.persistence.io.NativeTestSupport;
-import com.nominori.serialization.JavaSerializationEngine;
+import com.nominori.serialization.BinarySerializationEngine;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -48,7 +48,7 @@ class TransactionTest {
     void commitAndRollbackThroughDatabaseApi(String engine) throws Exception {
         var map = map(engine);
         try {
-            Database db = new DatabaseEngine(new StorageAdapter(map, new JavaSerializationEngine()));
+            Database db = new DatabaseEngine(new StorageAdapter(map, new BinarySerializationEngine()));
             Key first = new Key("first", null);
             Key second = new Key("second", null);
             db.put(first, "original");

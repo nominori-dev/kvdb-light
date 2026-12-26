@@ -4,60 +4,76 @@ import com.nominori.dbms.api.CommandPort;
 import com.nominori.dbms.api.CommandResult;
 import com.nominori.dbms.api.CommandSession;
 import com.nominori.dbms.command.CommandParser;
-import io.quarkus.websockets.next.OnClose;
-import io.quarkus.websockets.next.OnOpen;
-import io.quarkus.websockets.next.OnTextMessage;
-import io.quarkus.websockets.next.WebSocket;
-import io.smallrye.mutiny.Uni;
-import io.vertx.core.json.JsonObject;
-import jakarta.enterprise.context.SessionScoped;
+import com.nominori.dbms.net.OrderedReplies;
+import io.netty.handler.flush.FlushConsolidationHandler;
+import io.vertx.core.Vertx;
+import io.vertx.core.http.HttpHeaders;
+import io.vertx.core.http.HttpServerRequest;
+import io.vertx.core.http.ServerWebSocket;
+import io.vertx.core.net.impl.ConnectionBase;
+import io.vertx.ext.web.Router;
+import io.vertx.ext.web.RoutingContext;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
 
-import java.io.Serializable;
-import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 
-/** One command session per connection; never executes the database on an event loop. */
-@WebSocket(path = "/ws/cli")
-@SessionScoped
-public class CommandWebSocket implements Serializable {
-    private static final long serialVersionUID = 1L;
+/**
+ * One command session per connection; never executes the database on an event loop.
+ *
+ * <p>Uses the Vert.x WebSocket directly because Quarkus WebSockets Next cannot pause a client.
+ */
+@ApplicationScoped
+public class CommandWebSocket {
 
     @Inject
     CommandPort port;
 
-    private transient CommandSession session;
-
-    @OnOpen
-    public Uni<Void> open() {
-        session = port.openSession();
-        return Uni.createFrom().voidItem();
+    void register(@Observes Router router) {
+        router.route("/ws/cli").handler(this::upgrade);
     }
 
-    @OnTextMessage
-    public Uni<JsonObject> command(String text) {
+    private void upgrade(RoutingContext context) {
+        HttpServerRequest request = context.request();
+        if (!"websocket".equalsIgnoreCase(request.getHeader(HttpHeaders.UPGRADE))) {
+            context.response().setStatusCode(426).putHeader(HttpHeaders.UPGRADE, "websocket").end();
+            return;
+        }
+        if (request.connection() instanceof ConnectionBase connection) {
+            // Vert.x flushes after every message; this turns a group of replies into one network write.
+            connection.channel().pipeline().addFirst(new FlushConsolidationHandler(
+                    FlushConsolidationHandler.DEFAULT_EXPLICIT_FLUSH_AFTER_FLUSHES, true));
+        }
+        request.toWebSocket().onSuccess(this::open);
+    }
+
+    private void open(ServerWebSocket socket) {
+        CommandSession session;
         try {
-            return Uni.createFrom().completionStage(session.execute(CommandParser.parse(text)))
-                    .map(CommandWebSocket::response);
+            session = port.openSession();
+        } catch (IllegalStateException e) {
+            socket.close((short) 1001, "Server is stopping");
+            return;
+        }
+        OrderedReplies replies = new OrderedReplies(Vertx.currentContext(), socket, socket, () -> { });
+        socket.textMessageHandler(text -> replies.add(execute(session, text),
+                result -> socket.writeTextMessage(JsonResponse.of(result))));
+        socket.closeHandler(ignored -> {
+            replies.close();
+            session.closeAsync();
+        });
+        // A protocol error also closes the socket, which cleans up above.
+        socket.exceptionHandler(ignored -> { });
+    }
+
+    private static CompletionStage<CommandResult> execute(CommandSession session, String text) {
+        try {
+            return session.execute(CommandParser.parse(text));
         } catch (IllegalArgumentException e) {
-            return Uni.createFrom().item(response(CommandResult.error(
-                    CommandResult.Code.INVALID_COMMAND, e.getMessage())));
+            return CompletableFuture.completedFuture(
+                    CommandResult.error(CommandResult.Code.INVALID_COMMAND, e.getMessage()));
         }
-    }
-
-    @OnClose
-    public Uni<Void> close() {
-        return session == null ? Uni.createFrom().voidItem()
-                : Uni.createFrom().completionStage(session.closeAsync());
-    }
-
-    private static JsonObject response(CommandResult result) {
-        JsonObject json = new JsonObject().put("ok", result.success()).put("code", result.code().name());
-        if (result.key() != null) json.put("key", result.key());
-        if (result.value() != null) {
-            json.put("type", result.value().type().name().toLowerCase(Locale.ROOT));
-            json.put("value", result.value().value());
-        }
-        if (result.message() != null) json.put("message", result.message());
-        return json;
     }
 }
