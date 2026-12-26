@@ -13,8 +13,10 @@ from plotly.subplots import make_subplots
 
 OUT = Path(__file__).parent / "redis-vs-kvdb"
 REDIS, JAVA, RUST = "Redis", "kvdb (Java)", "kvdb (Rust)"
-COLORS = {REDIS: "#257de0", JAVA: "#f47230", RUST: "#00b894"}
-SYMBOLS = {REDIS: "circle", JAVA: "square", RUST: "diamond"}
+WEBSOCKET, RESP = "kvdb (WebSocket)", "kvdb (RESP)"
+# The two kvdb pairs never share a chart: protocols are compared in memory, engines on disk.
+COLORS = {REDIS: "#257de0", JAVA: "#f47230", RUST: "#00b894", WEBSOCKET: "#f47230", RESP: "#00b894"}
+SYMBOLS = {REDIS: "circle", JAVA: "square", RUST: "diamond", WEBSOCKET: "square", RESP: "diamond"}
 INK, MUTED, GRID, AXIS = "#191919", "#666666", "#e7e7e7", "#c2c2c2"
 
 DATA = json.loads((OUT / "results.json").read_text())
@@ -91,7 +93,7 @@ def panels(titles):
 def latency():
     fig = panels(["GET", "SET"])
     for col, operation in enumerate(("get", "set"), 1):
-        bars(fig, f"latency_{operation}", [REDIS, JAVA], "p50_us", "µs", size_label, col == 1, dict(row=1, col=col))
+        bars(fig, f"latency_{operation}", [REDIS, WEBSOCKET, RESP], "p50_us", "µs", size_label, col == 1, dict(row=1, col=col))
     fig.update_yaxes(rangemode="tozero", matches="y")
     fig.update_yaxes(title_text="Median round trip (µs)", col=1)
     fig.update_xaxes(title_text="Value size")
@@ -100,7 +102,7 @@ def latency():
 
 def clients():
     fig = go.Figure()
-    lines(fig, "clients", [REDIS, JAVA], "ops_per_s", "ops/s")
+    lines(fig, "clients", [REDIS, WEBSOCKET, RESP], "ops_per_s", "ops/s")
     fig.update_yaxes(rangemode="tozero", title_text="Operations per second")
     fig.update_xaxes(title_text="Concurrent clients")
     return style(fig, "Throughput by number of clients",
@@ -110,7 +112,7 @@ def clients():
 def pipeline():
     fig = panels(["GET", "SET"])
     for col, operation in enumerate(("get", "set"), 1):
-        lines(fig, f"pipeline_{operation}", [REDIS, JAVA], "ops_per_s", "ops/s", col == 1, dict(row=1, col=col))
+        lines(fig, f"pipeline_{operation}", [REDIS, WEBSOCKET, RESP], "ops_per_s", "ops/s", col == 1, dict(row=1, col=col))
     fig.update_yaxes(type="log", matches="y", dtick=1, tickformat="~s")
     fig.update_yaxes(title_text="Operations per second (log scale)", col=1)
     fig.update_xaxes(title_text="Commands sent at once")
