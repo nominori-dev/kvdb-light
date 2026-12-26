@@ -59,6 +59,11 @@ WebSocket â”˜                                                                  â
 Reads are served from memory. In `FULL` mode each write is appended to the WAL and synced before memory changes.
 A checkpoint writes a new snapshot atomically and starts a fresh log.
 
+## Benchmarks
+
+Redis is faster in every test of the [comparison with Redis](docs/benchmark/redis-vs-kvdb/README.md), which also shows
+where kvdb-light spends its time. The [scripts](docs/benchmark/README.md) can be run locally.
+
 ## Limitations
 
 - Transactions are serialized by a single lock; there is no MVCC and there are no savepoints.
