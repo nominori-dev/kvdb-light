@@ -5,6 +5,8 @@ import com.nominori.persistence.io.SyncMode;
 import io.smallrye.config.ConfigMapping;
 import io.smallrye.config.WithDefault;
 
+import java.util.OptionalInt;
+
 @ConfigMapping(prefix = "kvdb")
 public interface KvdbConfig {
 
@@ -28,4 +30,7 @@ public interface KvdbConfig {
 
     @WithDefault("AUTO")
     NativeMode nativeStore();
+
+    /** Port for Redis clients; not opened if unset. */
+    OptionalInt respPort();
 }

@@ -185,5 +185,7 @@ handle_calls! {
         store.rollback();
         Ok(())
     };
+    Java_com_nominori_persistence_io_NativeStore_beginGroup => Store::begin_group;
+    Java_com_nominori_persistence_io_NativeStore_endGroup => Store::end_group;
     Java_com_nominori_persistence_io_NativeStore_checkpoint => Store::checkpoint;
 }

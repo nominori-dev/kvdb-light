@@ -70,5 +70,10 @@ final class NativeStore {
 
     static native void rollback(long handle) throws IOException;
 
+    /** Lets writes skip their own sync until {@link #endGroup}. */
+    static native void beginGroup(long handle) throws IOException;
+
+    static native void endGroup(long handle) throws IOException;
+
     static native void checkpoint(long handle) throws IOException;
 }

@@ -130,6 +130,10 @@ pub struct Wal {
     generation: u64,
     end: u64,
     frames: u64,
+    grouping: bool,
+    /// End of the synced part while later frames wait for `end_group`.
+    synced_end: Option<u64>,
+    sync_failed: bool,
 }
 
 fn wal_header(generation: u64) -> [u8; WAL_HEADER] {
@@ -168,6 +172,9 @@ impl Wal {
             sync_writes,
             generation,
             frames: 0,
+            grouping: false,
+            synced_end: None,
+            sync_failed: false,
         })
     }
 
@@ -229,8 +236,9 @@ impl Wal {
 
     /// Appends encoded bytes as one frame. After an error the caller must stop using the log.
     pub fn append(&mut self, frame: &[u8]) -> io::Result<()> {
+        let sync_now = self.sync_writes && !self.grouping;
         let written = self.file.write_all_at(frame, self.end).and_then(|()| {
-            if self.sync_writes {
+            if sync_now {
                 self.sync()
             } else {
                 Ok(())
@@ -240,6 +248,9 @@ impl Wal {
             // Best effort: recovery also drops a torn frame, but not a complete unsynced one.
             let _ = self.file.set_len(self.end).and_then(|()| self.sync());
             return Err(e);
+        }
+        if self.sync_writes && self.grouping {
+            self.synced_end.get_or_insert(self.end);
         }
         self.end += frame.len() as u64;
         self.frames += 1;
@@ -264,15 +275,46 @@ impl Wal {
         self.generation = generation;
         self.end = WAL_HEADER as u64;
         self.frames = 0;
+        self.synced_end = None;
         Ok(())
     }
 
-    pub fn sync(&self) -> io::Result<()> {
-        self.file.sync_all()
+    pub fn sync(&mut self) -> io::Result<()> {
+        if self.sync_failed {
+            // The OS may have dropped the unwritten data, so a retry could succeed without saving it.
+            return Err(io::Error::other("An earlier WAL sync failed"));
+        }
+        let result = self.file.sync_all();
+        self.sync_failed = result.is_err();
+        if result.is_ok() {
+            self.synced_end = None;
+        }
+        result
+    }
+
+    /// Lets appends skip their own sync until `end_group`.
+    pub fn begin_group(&mut self) {
+        self.grouping = true;
+    }
+
+    /// Syncs the frames appended since `begin_group`, or tries to remove them if that fails.
+    pub fn end_group(&mut self) -> io::Result<()> {
+        self.grouping = false;
+        let Some(end) = self.synced_end else {
+            return Ok(());
+        };
+        self.sync().inspect_err(|_| {
+            let _ = self.file.set_len(end);
+        })
     }
 
     pub fn frames(&self) -> u64 {
         self.frames
+    }
+
+    #[cfg(test)]
+    pub fn break_syncs(&mut self) {
+        self.sync_failed = true;
     }
 
     #[cfg(test)]

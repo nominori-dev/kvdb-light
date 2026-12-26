@@ -23,4 +23,12 @@ public interface KeyValueMap<K, V> {
 
     /** Discards the current thread's transaction. */
     void rollback();
+
+    /**
+     * Runs {@code work} on this thread. Stores with a log hold their lock meanwhile and sync the
+     * work's writes together before returning; if that fails, none of them may be reported as successful.
+     */
+    default void group(Runnable work) {
+        work.run();
+    }
 }

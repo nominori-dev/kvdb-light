@@ -21,6 +21,7 @@ public final class NativeWalKeyValueMap implements DiskStore {
     private final long handle;
     private final ReentrantLock lock = new ReentrantLock();
     private boolean inTransaction;
+    private boolean grouping;
     private boolean closed;
     private boolean failed;
 
@@ -165,6 +166,41 @@ public final class NativeWalKeyValueMap implements DiskStore {
         } finally {
             inTransaction = false;
             lock.unlock();
+        }
+    }
+
+    @Override
+    public void group(Runnable work) {
+        lock.lock();
+        try {
+            if (grouping || closed || failed) {
+                work.run();
+                return;
+            }
+            callNative(() -> {
+                NativeStore.beginGroup(handle);
+                return null;
+            });
+            grouping = true;
+            try {
+                work.run();
+            } finally {
+                grouping = false;
+                endGroup();
+            }
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** Runs even after a failed write: earlier writes of the group still need their sync. */
+    private void endGroup() {
+        if (closed) return;
+        try {
+            NativeStore.endGroup(handle);
+        } catch (IOException e) {
+            failed = true;
+            throw new DatabaseException("Failed to sync WAL; reopen the store", e);
         }
     }
 

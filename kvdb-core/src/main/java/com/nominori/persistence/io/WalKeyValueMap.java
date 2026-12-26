@@ -19,6 +19,7 @@ public class WalKeyValueMap implements DiskStore {
     private final ReentrantLock lock = new ReentrantLock();
     private Map<String, byte[]> backup;
     private final List<Record> pending = new ArrayList<>();
+    private boolean grouping;
     private boolean closed;
     private boolean failed;
 
@@ -195,6 +196,36 @@ public class WalKeyValueMap implements DiskStore {
         backup = null;
         pending.clear();
         lock.unlock();
+    }
+
+    @Override
+    public void group(Runnable work) {
+        lock.lock();
+        try {
+            if (grouping || closed) {
+                work.run();
+                return;
+            }
+            grouping = true;
+            wal.beginGroup();
+            try {
+                work.run();
+            } finally {
+                grouping = false;
+                endGroup();
+            }
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private void endGroup() {
+        try {
+            wal.endGroup();
+        } catch (IOException e) {
+            failed = true;
+            throw new DatabaseException("Failed to sync WAL; reopen the store", e);
+        }
     }
 
     @Override

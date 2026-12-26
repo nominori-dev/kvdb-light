@@ -112,6 +112,34 @@ class TransactionRecoveryTest {
         }
     }
     @Test
+    void groupedWritesAndTransactionsSurviveReopen() {
+        IoConfig config = new IoConfig(directory, "test", SyncMode.FULL, 3, false);
+        try (var map = open(config)) {
+            map.group(() -> {
+                for (int i = 0; i < 10; i++) map.put("key" + i, new byte[]{(byte) i});
+                map.delete("key0");
+                map.begin();
+            });
+            map.group(() -> {
+                map.put("key1", new byte[]{42});
+                map.commit();
+            });
+            assertThrows(IllegalStateException.class, () -> map.group(() -> {
+                map.put("before", new byte[]{1});
+                throw new IllegalStateException();
+            }));
+            map.put("after", new byte[]{1});
+        }
+        try (var map = open(config)) {
+            assertFalse(map.containsKey("key0"));
+            assertArrayEquals(new byte[]{42}, map.get("key1").orElseThrow());
+            assertArrayEquals(new byte[]{9}, map.get("key9").orElseThrow());
+            assertTrue(map.containsKey("before"));
+            assertTrue(map.containsKey("after"));
+        }
+    }
+
+    @Test
     void exclusiveFileLockIsReleasedOnClose() {
         IoConfig config = config();
         try (var first = open(config)) {

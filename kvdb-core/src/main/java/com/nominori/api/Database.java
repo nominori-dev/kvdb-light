@@ -24,4 +24,13 @@ public interface Database {
 
     /** Discards the current thread's transaction. */
     void rollback();
+
+    /**
+     * Runs {@code work} on this thread, syncing its writes to disk together before returning.
+     * Other threads cannot see the writes until then.
+     *
+     * @throws com.nominori.exception.DatabaseException if the sync fails; none of the writes may then be
+     *         reported as successful
+     */
+    void group(Runnable work);
 }

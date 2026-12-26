@@ -13,7 +13,9 @@ snapshots, transactions and crash recovery. It runs as an interactive console or
 - Transactions: `begin`, `commit`, `rollback`; a commit is written as one atomic WAL frame
 - Three sync modes (`FULL`, `NORMAL`, `OFF`) to trade durability for speed
 - Optional Rust storage engine, called through JNI, using the same files as the Java one
-- One command layer shared by the console and the WebSocket API
+- Pipelining and grouped disk syncs: commands that arrive together share one sync
+- Optional port for Redis clients (a small subset of commands)
+- One command layer shared by the console, the WebSocket API and the Redis port
 
 ## Quick start
 
@@ -39,6 +41,15 @@ commit
 To bundle the Rust storage engine, build with `./mvnw package -Prust` (needs `cargo`; Linux or macOS). See
 [kvdb-native](kvdb-native/README.md) for what it speeds up.
 
+To use Redis clients, choose a port with `KVDB_RESP_PORT`:
+
+```sh
+KVDB_RESP_PORT=6380 java -jar kvdb-dbms/target/quarkus-app/quarkus-run.jar serve
+redis-cli -p 6380 set user:1 hello
+```
+
+[docs/redis.md](docs/redis.md) lists the supported commands.
+
 Data stays in memory unless `KVDB_ENABLED=true` is set. Docker and the JSON protocol are described in
 [docs/websocket.md](docs/websocket.md).
 
@@ -47,7 +58,8 @@ Data stays in memory unless `KVDB_ENABLED=true` is set. Docker and the JSON prot
 ```text
 console ──┐
           ├─> command port ─> Database API ─> engine ─> storage adapter ─> in-memory map
-WebSocket ┘                                                                  └─> WAL + snapshot (optional)
+WebSocket ┤                                                                  └─> WAL + snapshot (optional)
+Redis ────┘
 ```
 
 | Module | Role |
@@ -56,7 +68,8 @@ WebSocket ┘                                                                  �
 | `kvdb-native` | Optional Rust implementation of the disk store. |
 | `kvdb-dbms` | Quarkus application with the console and the WebSocket endpoint. |
 
-Reads are served from memory. In `FULL` mode each write is appended to the WAL and synced before memory changes.
+Reads are served from memory. In `FULL` mode a write is confirmed only after the WAL
+has been synced; writes that arrive together share one sync.
 A checkpoint writes a new snapshot atomically and starts a fresh log.
 
 ## Benchmarks
@@ -81,6 +94,7 @@ where kvdb-light spends its time. The [scripts](docs/benchmark/README.md) can be
 | `KVDB_SYNC_MODE` | `FULL` | `FULL`, `NORMAL` or `OFF` |
 | `KVDB_WAL_AUTO_CHECKPOINT` | `1000` | WAL frames before an automatic checkpoint |
 | `KVDB_CHECKPOINT_ON_CLOSE` | `true` | Write a snapshot on shutdown |
+| `KVDB_RESP_PORT` | not set | Port for Redis clients, on the same address as `QUARKUS_HTTP_HOST` |
 | `KVDB_NATIVE_STORE` | `AUTO` | Rust engine: `AUTO` (use it if bundled), `OFF`, or `REQUIRED` (fail without it) |
 
 ## Tests and design notes

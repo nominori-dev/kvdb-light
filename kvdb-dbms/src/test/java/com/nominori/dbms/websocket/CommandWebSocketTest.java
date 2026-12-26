@@ -61,7 +61,7 @@ class CommandWebSocketTest {
     @Test
     void malformedCommandsReturnErrorsAndKeepConnectionUsable() throws Exception {
         try (var client = connect()) {
-            for (String command : new String[]{"unknown", "get", "get too many", "get bad:key",
+            for (String command : new String[]{"unknown", "get", "get too many", "get bad/key",
                     "put key foo:bar", "put key int:1 ttl -1", "put key int:1 ttl 9223372036854775807",
                     "put key str:\"unfinished"}) {
                 JsonObject error = client.command(command);
@@ -109,6 +109,40 @@ class CommandWebSocketTest {
         }
         try (var other = connect()) {
             assertEquals(7, other.command("get ws_pipeline").getInteger("value"));
+        }
+    }
+
+    @Test
+    void repliesStayInOrderWhenFastErrorsFollowSlowCommands() throws Exception {
+        int count = 3000;
+        try (var client = connect()) {
+            for (int i = 0; i < count; i += 3) {
+                client.send("put ws_order int:" + i);
+                client.send("unknown");
+                client.send("get ws_order");
+            }
+            for (int i = 0; i < count; i += 3) {
+                assertEquals("OK", client.receive().getString("code"));
+                assertEquals("INVALID_COMMAND", client.receive().getString("code"));
+                assertEquals(i, client.receive().getInteger("value"));
+            }
+        }
+    }
+
+    @Test
+    void jsonEscapesText() throws Exception {
+        try (var client = connect()) {
+            client.command("put ws_escape str:\"a\\b\t\u0001é🚀\"");
+            assertEquals("a\\b\t\u0001é🚀", client.command("get ws_escape").getString("value"));
+        }
+    }
+
+    @Test
+    void plainHttpRequestIsRefused() throws Exception {
+        try (var http = HttpClient.newHttpClient()) {
+            var response = http.send(java.net.http.HttpRequest.newBuilder(endpoint).build(),
+                    java.net.http.HttpResponse.BodyHandlers.discarding());
+            assertEquals(426, response.statusCode());
         }
     }
 

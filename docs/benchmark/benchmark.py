@@ -2,7 +2,7 @@
 """Compare kvdb-light with a real Redis server on synthetic data.
 
 Both servers run locally and are driven over TCP by the same load generator: Redis with its
-RESP protocol, kvdb-light with its WebSocket protocol. Requests are encoded before timing
+RESP protocol, kvdb-light with its WebSocket protocol and with RESP. Requests are encoded before timing
 starts, and every reply is compared byte for byte with the expected one.
 
 Uses only the standard library. See README.md for how to run it.
@@ -38,7 +38,10 @@ REQUESTS = 4_096  # Distinct pre-encoded requests per client, replayed in a loop
 ALPHABET = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 TEXT = "".join(random.Random(SEED).choices(ALPHABET, k=1_000_003))
 
-REDIS, JAVA, RUST = "Redis", "kvdb (Java)", "kvdb (Rust)"
+REDIS = "Redis"
+# In memory, the protocol differs. On disk, the storage engine does, and clients use WebSocket.
+WEBSOCKET, RESP = "kvdb (WebSocket)", "kvdb (RESP)"
+JAVA, RUST = "kvdb (Java)", "kvdb (Rust)"
 
 
 # --- Synthetic data -------------------------------------------------------------------------
@@ -86,6 +89,12 @@ class Resp:
     @staticmethod
     def handshake(sock, port):
         pass
+
+
+class KvdbResp(Resp):
+    def noop(self):
+        # PING is answered on the network thread; this also reaches the command thread.
+        return self.request("DEL", "missing"), b":0\r\n"
 
 
 class WebSocket:
@@ -157,12 +166,12 @@ class Server:
 
     def __init__(self, name, storage, workdir):
         self.name, self.storage = name, storage
-        self.protocol = Resp() if name == REDIS else WebSocket()
+        self.protocol = Resp() if name == REDIS else KvdbResp() if name == RESP else WebSocket()
         self.directory = Path(tempfile.mkdtemp(prefix="bench-", dir=workdir))
         self.process = None
 
     def start(self):
-        self.port = free_port()
+        self.port, http_port = free_port(), None
         env = {k: v for k, v in os.environ.items() if k not in ("JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS")}
         if self.name == REDIS:
             command = ["redis-server", "--port", str(self.port), "--bind", "127.0.0.1",
@@ -174,7 +183,10 @@ class Server:
                             "always" if self.storage == "sync" else "no"]
         else:
             command = ["java", "-jar", str(JAR), "serve"]
-            env |= {"QUARKUS_HTTP_PORT": str(self.port), "KVDB_DATA_DIR": str(self.directory),
+            if self.name == RESP:
+                env["KVDB_RESP_PORT"] = str(self.port)
+                http_port = free_port()
+            env |= {"QUARKUS_HTTP_PORT": str(http_port or self.port), "KVDB_DATA_DIR": str(self.directory),
                     "KVDB_ENABLED": str(self.storage != "memory").lower(),
                     "KVDB_SYNC_MODE": "FULL" if self.storage == "sync" else "OFF",
                     "KVDB_NATIVE_STORE": "REQUIRED" if self.name == RUST else "OFF"}
@@ -347,8 +359,8 @@ def memory_scenarios(name, options, record):
             for depth in PIPELINES:
                 work = pipelined(single(p, operation, VALUE_SIZE), depth)
                 record(f"pipeline_{operation}", name, depth, measure(server, work, options, operations=depth))
-        if name == REDIS and shutil.which("redis-benchmark"):
-            # A C client shows how much of the Redis result is limited by the Python one.
+        if name != WEBSOCKET and shutil.which("redis-benchmark"):
+            # A C client shows how much of a result is limited by the Python one.
             out = subprocess.check_output(["redis-benchmark", "-p", str(server.port), "-t", "get", "-n", "200000",
                                            "-c", "8", "-d", str(VALUE_SIZE), "--csv"], text=True)
             rate = float(out.splitlines()[-1].split(",")[1].strip('"'))
@@ -395,6 +407,11 @@ def restart_scenarios(name, options, record):
         shutil.rmtree(server.directory)
 
 
+def rotate(items, by):
+    by %= len(items)
+    return items[by:] + items[:by]
+
+
 def first_line(command):
     try:
         out = subprocess.run(command, capture_output=True, text=True, check=True)
@@ -434,11 +451,9 @@ def main():
     for number in range(options.rounds):
         print(f"--- round {number + 1} of {options.rounds}", flush=True)
         # Rotate the order so slow drift on the machine does not favor one system.
-        systems = [REDIS, JAVA, RUST]
-        systems = systems[number % 3:] + systems[:number % 3]
-        for name in systems:
-            if name != RUST:  # The engine only matters on disk; in memory there is one kvdb.
-                memory_scenarios(name, options, record)
+        for name in rotate([REDIS, WEBSOCKET, RESP], number):
+            memory_scenarios(name, options, record)
+        for name in rotate([REDIS, JAVA, RUST], number):
             durable_scenarios(name, options, record)
             transaction_scenarios(name, options, record)
             restart_scenarios(name, options, record)

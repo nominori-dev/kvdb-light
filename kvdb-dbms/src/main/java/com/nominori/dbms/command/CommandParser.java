@@ -62,39 +62,60 @@ public final class CommandParser {
     }
 
     public static void validateKey(String key) {
-        if (key == null || !key.matches("[A-Za-z0-9._-]+")) {
-            throw new IllegalArgumentException("invalid key '" + key + "'. Key must match [A-Za-z0-9._-]+");
+        boolean valid = key != null && !key.isEmpty();
+        for (int i = 0; valid && i < key.length(); i++) {
+            char c = key.charAt(i);
+            valid = c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+                    || c == '.' || c == '_' || c == '-' || c == ':';
+        }
+        if (!valid) {
+            throw new IllegalArgumentException("invalid key '" + key + "'. Key must match [A-Za-z0-9._:-]+");
         }
     }
 
+    /** Splits at whitespace outside double quotes. The quotes are removed; adjacent parts form one token. */
     public static List<String> tokenize(String line) {
         if (line == null) {
             throw new IllegalArgumentException("Command must not be null");
         }
-        List<String> tokens = new ArrayList<>();
-        StringBuilder current = new StringBuilder();
-        boolean inQuotes = false;
-        boolean hasToken = false;
-        for (int i = 0; i < line.length(); i++) {
-            char c = line.charAt(i);
-            if (c == '"') {
-                inQuotes = !inQuotes;
-                hasToken = true;
-            } else if (Character.isWhitespace(c) && !inQuotes) {
-                if (hasToken) {
-                    tokens.add(current.toString());
-                    current.setLength(0);
-                    hasToken = false;
-                }
-            } else {
-                current.append(c);
-                hasToken = true;
+        List<String> tokens = new ArrayList<>(5);
+        int length = line.length();
+        int i = 0;
+        while (i < length) {
+            if (Character.isWhitespace(line.charAt(i))) {
+                i++;
+                continue;
             }
+            String token = null;
+            StringBuilder joined = null;
+            while (i < length && !Character.isWhitespace(line.charAt(i))) {
+                String part;
+                if (line.charAt(i) == '"') {
+                    int close = line.indexOf('"', i + 1);
+                    if (close < 0) {
+                        throw new IllegalArgumentException("Unterminated quoted value");
+                    }
+                    part = line.substring(i + 1, close);
+                    i = close + 1;
+                } else {
+                    int end = i + 1;
+                    while (end < length && isPlain(line.charAt(end))) end++;
+                    part = line.substring(i, end);
+                    i = end;
+                }
+                if (token == null) {
+                    token = part;
+                } else {
+                    if (joined == null) joined = new StringBuilder(token);
+                    joined.append(part);
+                }
+            }
+            tokens.add(joined == null ? token : joined.toString());
         }
-        if (inQuotes) {
-            throw new IllegalArgumentException("Unterminated quoted value");
-        }
-        if (hasToken) tokens.add(current.toString());
-        return List.copyOf(tokens);
+        return tokens;
+    }
+
+    private static boolean isPlain(char c) {
+        return c != '"' && (c > ' ' && c < 128 || !Character.isWhitespace(c));
     }
 }
