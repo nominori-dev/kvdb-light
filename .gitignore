@@ -38,3 +38,7 @@ build/
 
 ### Mac OS ###
 .DS_Store
+
+### Python ###
+.venv/
+__pycache__/
