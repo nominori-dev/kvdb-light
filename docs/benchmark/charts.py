@@ -94,10 +94,12 @@ def latency():
     fig = panels(["GET", "SET"])
     for col, operation in enumerate(("get", "set"), 1):
         bars(fig, f"latency_{operation}", [REDIS, WEBSOCKET, RESP], "p50_us", "µs", size_label, col == 1, dict(row=1, col=col))
+    fig.update_traces(texttemplate="%{y:.0f}")
     fig.update_yaxes(rangemode="tozero", matches="y")
     fig.update_yaxes(title_text="Median round trip (µs)", col=1)
     fig.update_xaxes(title_text="Value size")
-    return style(fig, "Round-trip time by value size", "One client, in memory. Lower is better.")
+    return style(fig, "Round-trip time by value size",
+                 "One client, in memory. Lower is better.").update_layout(bargap=0.2)
 
 
 def clients():
